@@ -2,6 +2,7 @@
 /* "فرم‌های دریافت اطلاعات": reusable field library (db.fields) + forms made of those fields (db.forms). */
 
 const FTYPE = { number: 'عدد', string: 'رشته', select: 'انتخابی (لیست کشویی)' };
+const FSUBJECT = ['مشخصات هویتی و تماس', 'سابقهٔ مالی', 'سابقهٔ پروژه', 'سابقهٔ علمی و پژوهشی', 'سابقهٔ تحصیلی', 'سابقهٔ شغلی و تجربهٔ کاری', 'مالکیت فکری و دانش فنی', 'توان فنی و تجهیزات', 'تیم و منابع انسانی', 'مجوزها و گواهی‌ها', 'سایر'];
 const FTARGET = { people: 'اشخاص', teams: 'شرکت (تیم)', proposals: 'پروپوزال (پروژه)' };
 const formFor = (f, coll) => !f.target || f.target === coll;   // forms without a section (older ones) show everywhere
 const FTYPE_CLS = { number: 'p-blue', string: '', select: 'p-dark' };
@@ -10,6 +11,53 @@ const today = () => new Date().toISOString().slice(0, 10);
 const libField = id => db.fields.find(f => f.id === id);
 const formFields = f => f.fieldIds.map(libField).filter(Boolean);
 const usageOf = id => db.forms.filter(f => f.fieldIds.includes(id)).length;
+
+/* ---------- conditional rule: «if another attribute's value ..., then this rule» ---------- */
+const COND_OPS = {
+  has: 'مقدار داشته باشد', empty: 'مقدار نداشته باشد', eq: 'برابر باشد با', ne: 'برابر نباشد با',
+  gt: 'بزرگ‌تر باشد از', lt: 'کوچک‌تر باشد از', digits: 'تعداد رقمش برابر باشد با',
+  startsWith: 'شروع شود با', endsWith: 'پایان یابد با', contains: 'شامل باشد',
+  minLen: 'حداقل این تعداد کاراکتر داشته باشد', maxLen: 'حداکثر این تعداد کاراکتر داشته باشد',
+};
+const COND_BY_TYPE = {
+  number: ['has', 'empty', 'eq', 'ne', 'gt', 'lt', 'digits', 'startsWith', 'endsWith'],
+  string: ['has', 'empty', 'eq', 'ne', 'contains', 'startsWith', 'endsWith', 'minLen', 'maxLen'],
+  select: ['has', 'empty', 'eq', 'ne'],
+};
+const condNeedsValue = op => op !== 'has' && op !== 'empty';
+function condMatch(c, raw) {
+  const dep = libField(c.fieldId); if (!dep) return false;
+  const v = String(raw ?? '').trim(), isNum = dep.type === 'number', s = isNum ? normDigits(v) : v;
+  const t = String(c.value ?? '').trim(), tn = isNum ? normDigits(t) : t;
+  const same = () => isNum && s !== '' && !isNaN(Number(s)) && !isNaN(Number(tn)) ? Number(s) === Number(tn) : normTxt(s) === normTxt(tn);
+  switch (c.op) {
+    case 'has': return v !== '';
+    case 'empty': return v === '';
+    case 'eq': return v !== '' && same();
+    case 'ne': return !(v !== '' && same());
+    case 'gt': return v !== '' && !isNaN(Number(s)) && Number(s) > Number(tn);
+    case 'lt': return v !== '' && !isNaN(Number(s)) && Number(s) < Number(tn);
+    case 'digits': return /^\d+$/.test(s) && s.length === Number(tn);
+    case 'startsWith': return v !== '' && s.startsWith(tn);
+    case 'endsWith': return v !== '' && s.endsWith(tn);
+    case 'contains': return v !== '' && normTxt(s).includes(normTxt(tn));
+    case 'minLen': return v.length >= Number(tn) && v !== '';
+    case 'maxLen': return v !== '' && v.length <= Number(tn);
+  }
+  return false;
+}
+/* the rule that applies to f right now; getVal(id) returns the current value of another attribute in the same record / row */
+function effRule(f, getVal) {
+  const c = f.cond;
+  if (c && c.on && getVal && condMatch(c, getVal(c.fieldId))) return c.rule || {};
+  return f.rule || {};
+}
+const allOptions = f => [...new Set([...((f.rule || {}).options || []), ...((f.cond && f.cond.on && f.cond.rule && f.cond.rule.options) || [])])];
+function condText(f) {
+  const c = f.cond; if (!c || !c.on) return '';
+  const dep = libField(c.fieldId); if (!dep) return '';
+  return `اگر «${dep.name}» ${COND_OPS[c.op]}${condNeedsValue(c.op) ? ' «' + c.value + '»' : ''} آنگاه: ${ruleText({ ...f, cond: null, rule: c.rule })}`;
+}
 
 function ruleText(f) {
   const r = f.rule || {}, p = [];
@@ -27,23 +75,26 @@ function ruleText(f) {
   } else if (f.type === 'select') {
     p.push(`گزینه‌ها: ${(r.options || []).join('، ')}`);
   }
-  return p.length ? p.join(' · ') : 'بدون قانون';
+  let out = p.length ? p.join(' · ') : 'بدون قانون';
+  const ct = condText(f);
+  return ct ? out + ' — ' + ct : out;
 }
 
 CFG.forms = {
   title: 'فرم‌های دریافت اطلاعات',
-  sub: 'فرم‌های گردآوری اطلاعات را بسازید؛ فیلدهای ثبت‌شده را می‌توان در فرم‌های دیگر دوباره استفاده کرد.',
+  sub: 'فرم‌های گردآوری اطلاعات را بسازید؛ مشخصه‌های ثبت‌شده را می‌توان در فرم‌های دیگر دوباره استفاده کرد.',
   coll: 'forms', single: 'فرم', canAdd: 1,
   open: rec => openBuilder(rec),
   rows: () => db.forms,
   cols: [
     ['عنوان فرم', f => esc(f.name) + (f.repeat ? ' ' + badge('چندردیفی', 'p-dark') : '')],
     ['مربوط به', f => f.target ? badge(FTARGET[f.target], 'p-blue') : dash, f => f.target || ''],
+    ['موضوع', f => f.subject ? badge(f.subject, '') : dash, f => f.subject || ''],
     ['توضیحات', f => orNone(f.desc)],
-    ['فیلدها', f => `${nf(f.fieldIds.length)} فیلد<small class="sm">${formFields(f).map(x => esc(x.name)).join('، ')}</small>`, f => f.fieldIds.length],
+    ['مشخصه‌ها', f => `${nf(f.fieldIds.length)} مشخصه<small class="sm">${formFields(f).map(x => esc(x.name)).join('، ')}</small>`, f => f.fieldIds.length],
     ['آخرین تغییر', f => fdate(f.updatedAt), f => f.updatedAt || ''],
   ],
-  search: f => [f.name, f.desc, FTARGET[f.target], ...formFields(f).map(x => x.name)],
+  search: f => [f.name, f.desc, f.subject, f.profile, FTARGET[f.target], ...formFields(f).map(x => x.name)],
 };
 
 /* ---------- builder dialog ---------- */
@@ -51,22 +102,24 @@ let B = null; // { rec, isNew, draft:{name,desc,fieldIds}, newOpen, newName }
 
 function openBuilder(rec) {
   B = { rec, isNew: !rec, newOpen: false, newName: '',
-    draft: rec ? { name: rec.name, target: rec.target || '', repeat: !!rec.repeat, rowKey: rec.rowKey || '', desc: rec.desc || '', fieldIds: [...rec.fieldIds] } : { name: '', target: '', repeat: false, rowKey: '', desc: '', fieldIds: [] } };
+    draft: rec ? { name: rec.name, target: rec.target || '', repeat: !!rec.repeat, rowKey: rec.rowKey || '', desc: rec.desc || '', subject: rec.subject || '', profile: rec.profile || '', fieldIds: [...rec.fieldIds] } : { name: '', target: '', repeat: false, rowKey: '', desc: '', subject: '', profile: '', fieldIds: [] } };
   $('#bbody').innerHTML = `
     <h2>${B.isNew ? 'ایجاد فرم جدید' : 'ویرایش فرم'}</h2>
-    <div class="grid">
+    <div class="tabs" style="margin-bottom:16px">
+      <button type="button" class="tab on" data-b="tab" data-t="info">اطلاعات کلی</button>
+      <button type="button" class="tab" data-b="tab" data-t="fields">مشخصه‌های فرم <span class="cnt" id="b-count"></span></button>
+    </div>
+    <div class="grid" id="pane-info">
       <div class="f wide"><label class="l req">عنوان فرم</label><input id="b-name" value="${esc(B.draft.name)}"></div>
       <div class="f wide"><label class="l req">مربوط به</label><select id="b-target"><option value="">— انتخاب کنید —</option>${toOpts(FTARGET).map(([v, l]) => `<option value="${v}"${B.draft.target === v ? ' selected' : ''}>${l}</option>`).join('')}</select><span class="hint">فرم فقط در دیالوگ ثبت همین بخش قابل انتخاب و تکمیل است.</span></div>
-      <div class="f wide"><label class="chk"><input type="checkbox" id="b-repeat"${B.draft.repeat ? ' checked' : ''}> چند ردیف برای هر مورد (مثل اعضای تیم: هر عضو یک ردیف)</label><span class="hint">در اکسل می‌توان برای یک شناسه چند سطر آورد و در دیالوگ ردیف‌ها را اضافه یا حذف کرد.</span></div>
-      <div class="f wide" id="b-rowkey"></div>
-      <div class="f wide"><label class="l">توضیحات</label><input id="b-desc" value="${esc(B.draft.desc)}"></div>
-      <div class="sec">فیلدهای فرم <span class="mut" id="b-count"></span></div>
-      <div class="f wide" id="b-list"></div>
-      <div class="sec">افزودن فیلد به فرم</div>
-      <div class="f wide"><input id="b-search" type="search" placeholder="جستجو بین فیلدهای ثبت‌شده..."></div>
-      <div class="f wide results" id="b-results"></div>
-      <div class="f wide"><button type="button" class="ghost" data-b="newtoggle">+ تعریف فیلد جدید</button></div>
-      <div class="f wide" id="b-new"></div>
+      <div class="f wide"><label class="l">موضوع فرم</label><select id="b-subject"><option value="">— بدون موضوع —</option>${FSUBJECT.map(x => `<option${B.draft.subject === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div class="f wide"><label class="l">شناسنامه فرم</label><textarea id="b-profile" rows="5" placeholder="هر توضیحی دربارهٔ این فرم؛ مثلاً هدف، منبع اطلاعات یا نکات تکمیل">${esc(B.draft.profile)}</textarea></div>
+    </div>
+    <div id="pane-fields" hidden>
+      <div class="selbox"><div class="selh">مشخصه‌های انتخاب‌شده برای این فرم</div><div id="b-list"></div></div>
+      <div class="selh" style="margin-top:16px">انتخاب از مشخصه‌های ثبت‌شده</div>
+      <div class="f wide"><input id="b-search" type="search" placeholder="جستجو بین مشخصه‌های ثبت‌شده..."></div>
+      <div class="results" id="b-results"></div>
     </div>
     <div class="err" id="b-err"></div>
     <div class="actions">
@@ -75,10 +128,14 @@ function openBuilder(rec) {
       <button type="button" class="ghost" data-b="close">انصراف</button>
       <button type="button" class="dark" data-b="saveform">ذخیره</button>
     </div>`;
-  renderBList(); renderBResults(); renderBNew();
+  renderBList(); renderBResults();
   $('#bdlg').showModal();
 }
 
+function setBTab(t) {
+  $('#pane-info').hidden = t !== 'info'; $('#pane-fields').hidden = t !== 'fields';
+  $('#bbody').querySelectorAll('[data-b="tab"]').forEach(x => x.classList.toggle('on', x.dataset.t === t));
+}
 function renderBList() {
   const fs = B.draft.fieldIds.map(libField).filter(Boolean);
   $('#b-count').textContent = `(${nf(fs.length)})`;
@@ -87,11 +144,10 @@ function renderBList() {
       <span class="mut">${nf(i + 1)}</span>
       <div class="grow"><div class="nm">${esc(f.name)}</div><div class="rt">${esc(ruleText(f))}</div></div>
       ${f.required ? badge("اجباری", "p-warn") : ""}${badge(FTYPE[f.type], FTYPE_CLS[f.type])}
-      <button type="button" data-b="editfield" data-id="${f.id}" title="ویرایش فیلد">ویرایش</button>
       <button type="button" data-b="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} title="بالا">↑</button>
       <button type="button" data-b="down" data-i="${i}" ${i === fs.length - 1 ? 'disabled' : ''} title="پایین">↓</button>
       <button type="button" data-b="rm" data-i="${i}" title="حذف از فرم">×</button>
-    </div>`).join('') : '<div class="mut">هنوز فیلدی به این فرم اضافه نشده است.</div>';
+    </div>`).join('') : '<div class="mut">هنوز مشخصه‌ای به این فرم اضافه نشده است.</div>';
   renderBRowKey();
 }
 
@@ -101,7 +157,7 @@ function renderBRowKey() {
   if (!B.draft.repeat) { box.innerHTML = ''; B.draft.rowKey = ''; return; }
   const fs = B.draft.fieldIds.map(libField).filter(Boolean);
   if (B.draft.rowKey && !fs.some(f => f.id === B.draft.rowKey)) B.draft.rowKey = '';
-  box.innerHTML = `<label class="l">فیلد شناسه‌ی هر ردیف (مثلاً کد ملی عضو)</label><select id="b-rowkey-sel"><option value="">— بدون شناسه: ردیف‌های فایل جایگزین ردیف‌های قبلی می‌شوند —</option>${fs.map(f => `<option value="${f.id}"${B.draft.rowKey === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select><span class="hint">با این فیلد، ردیف تکراری برای یک مورد پذیرفته نمی‌شود و بارگذاری اکسل، ردیف‌های موجود را با همین فیلد پیدا و به‌روز می‌کند (به‌جای جایگزینی همه‌ی ردیف‌ها).</span>`;
+  box.innerHTML = `<label class="l">مشخصهٔ شناسه‌ی هر ردیف (مثلاً کد ملی عضو)</label><select id="b-rowkey-sel"><option value="">— بدون شناسه: ردیف‌های فایل جایگزین ردیف‌های قبلی می‌شوند —</option>${fs.map(f => `<option value="${f.id}"${B.draft.rowKey === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select><span class="hint">با این مشخصه، ردیف تکراری برای یک مورد پذیرفته نمی‌شود و بارگذاری اکسل، ردیف‌های موجود را با همین مشخصه پیدا و به‌روز می‌کند (به‌جای جایگزینی همه‌ی ردیف‌ها).</span>`;
 }
 function renderBResults() {
   const q = ($('#b-search')?.value || '').trim().toLowerCase();
@@ -110,57 +166,175 @@ function renderBResults() {
     <div class="frow">
       <div class="grow"><div class="nm">${esc(f.name)}</div><div class="rt">${esc(ruleText(f))} · در ${nf(usageOf(f.id))} فرم</div></div>
       ${f.required ? badge("اجباری", "p-warn") : ""}${badge(FTYPE[f.type], FTYPE_CLS[f.type])}
-      <button type="button" data-b="editfield" data-id="${f.id}">ویرایش</button>
       <button type="button" data-b="add" data-id="${f.id}">افزودن</button>
     </div>`).join('')
-    : `<div class="mut">${q ? 'فیلدی با این نام ثبت نشده است.' : 'فیلد دیگری برای افزودن وجود ندارد.'}
-        ${q ? `<button type="button" class="mini" data-b="newtoggle" data-name="${esc($('#b-search').value.trim())}">تعریف فیلد «${esc($('#b-search').value.trim())}»</button>` : ''}</div>`;
+    : `<div class="mut">${q ? 'مشخصه‌ای با این نام ثبت نشده است.' : 'مشخصهٔ دیگری برای افزودن وجود ندارد. از «لیست مشخصه‌ها» می‌توانید مشخصهٔ جدید تعریف کنید.'}</div>`;
 }
 
-function ruleInputs(type, r = {}) {
+function ruleInputs(type, r = {}, p = 'r') {
   const v = k => esc(r[k] ?? '');
   if (type === 'number') return `
-    <div class="f"><label class="l">تعداد رقم</label><input id="r-digits" inputmode="numeric" value="${v('digits')}"></div>
-    <div class="f"><label class="l">شروع با</label><input id="r-start" inputmode="numeric" dir="ltr" style="text-align:right" value="${v('startsWith')}"></div>
-    <div class="f"><label class="l">پایان با</label><input id="r-end" inputmode="numeric" dir="ltr" style="text-align:right" value="${v('endsWith')}"></div>
-    <div class="f"><label class="l">بازه: از</label><input id="r-min" inputmode="decimal" value="${v('min')}"></div>
-    <div class="f"><label class="l">بازه: تا</label><input id="r-max" inputmode="decimal" value="${v('max')}"></div>`;
+    <div class="f"><label class="l">تعداد رقم</label><input id="${p}-digits" inputmode="numeric" value="${v('digits')}"></div>
+    <div class="f"><label class="l">شروع با</label><input id="${p}-start" inputmode="numeric" dir="ltr" style="text-align:right" value="${v('startsWith')}"></div>
+    <div class="f"><label class="l">پایان با</label><input id="${p}-end" inputmode="numeric" dir="ltr" style="text-align:right" value="${v('endsWith')}"></div>
+    <div class="f"><label class="l">بازه: از</label><input id="${p}-min" inputmode="decimal" value="${v('min')}"></div>
+    <div class="f"><label class="l">بازه: تا</label><input id="${p}-max" inputmode="decimal" value="${v('max')}"></div>`;
   if (type === 'string') return `
-    <div class="f"><label class="l">حداقل تعداد کاراکتر</label><input id="r-minlen" inputmode="numeric" value="${v('minLen')}"></div>
-    <div class="f"><label class="l">حداکثر تعداد کاراکتر</label><input id="r-maxlen" inputmode="numeric" value="${v('maxLen')}"></div>`;
-  return `<div class="f wide"><label class="l req">مقادیر قابل قبول</label><textarea id="r-opts" rows="4" placeholder="هر گزینه در یک خط">${esc((r.options || []).join('\n'))}</textarea><span class="hint">حداقل دو گزینه</span></div>`;
+    <div class="f"><label class="l">حداقل تعداد کاراکتر</label><input id="${p}-minlen" inputmode="numeric" value="${v('minLen')}"></div>
+    <div class="f"><label class="l">حداکثر تعداد کاراکتر</label><input id="${p}-maxlen" inputmode="numeric" value="${v('maxLen')}"></div>`;
+  return `<div class="f wide"><label class="l req">مقادیر قابل قبول</label><textarea id="${p}-opts" rows="4" placeholder="هر گزینه در یک خط">${esc((r.options || []).join('\n'))}</textarea><span class="hint">حداقل دو گزینه</span></div>`;
 }
-function renderBNew() {
-  const box = $('#b-new');
-  if (!B.newOpen) { box.innerHTML = ''; return; }
-  const ef = B.editId ? libField(B.editId) : null;
+$('#bbody').addEventListener('input', e => {
+  if (e.target.id === 'b-name') B.draft.name = e.target.value;
+  else if (e.target.id === 'b-subject') B.draft.subject = e.target.value;
+  else if (e.target.id === 'b-profile') B.draft.profile = e.target.value;
+  else if (e.target.id === 'b-target') B.draft.target = e.target.value;
+  else if (e.target.id === 'b-search') renderBResults();
+});
+$('#bbody').addEventListener('click', e => {
+  const b = e.target.closest('[data-b]'); if (!b || b.disabled) return;
+  const a = b.dataset.b, i = +b.dataset.i, ids = B.draft.fieldIds;
+  if (a === 'close') $('#bdlg').close();
+  else if (a === 'tab') setBTab(b.dataset.t);
+  else if (a === 'add') { ids.push(b.dataset.id); renderBList(); renderBResults(); }
+  else if (a === 'rm') { ids.splice(i, 1); renderBList(); renderBResults(); }
+  else if (a === 'up') { [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; renderBList(); }
+  else if (a === 'down') { [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; renderBList(); }
+  else if (a === 'saveform') {
+    const name = B.draft.name.trim();
+    if (!name) return (setBTab('info'), $('#b-err').textContent = 'عنوان فرم الزامی است.');
+    if (!B.draft.target) return (setBTab('info'), $('#b-err').textContent = 'مشخص کنید فرم مربوط به اشخاص، شرکت یا پروپوزال است.');
+    if (!ids.length) return (setBTab('fields'), $('#b-err').textContent = 'حداقل یک مشخصه به فرم اضافه کنید.');
+    const rec = { ...(B.rec || { id: uid() }), name, target: B.draft.target, repeat: !!B.draft.repeat, rowKey: B.draft.repeat ? B.draft.rowKey : '', desc: B.draft.desc.trim(), subject: B.draft.subject, profile: B.draft.profile.trim(), fieldIds: [...ids], updatedAt: today() };
+    if (B.isNew) db.forms.push(rec); else db.forms[db.forms.findIndex(x => x.id === rec.id)] = rec;
+    if (save()) { $('#bdlg').close(); render(); toast('فرم ذخیره شد.'); }
+  }
+  else if (a === 'delform') {
+    if (!confirm('این فرم حذف شود؟ مشخصه‌های ثبت‌شده در کتابخانه باقی می‌مانند.')) return;
+    db.forms = db.forms.filter(x => x.id !== B.rec.id); save(); $('#bdlg').close(); render();
+  }
+});
+
+/* ---------- attribute list dialog: define a new attribute (مشخصه) and edit existing ones ---------- */
+let A = null; // { q, newOpen, editId, newName }
+
+function openAttrs() {
+  A = { q: '', newOpen: false, editId: null, newName: '' };
+  $('#abody').innerHTML = `
+    <h2>لیست مشخصه‌ها</h2>
+    <div class="fhead"><span class="mut">مشخصه‌ها در همهٔ فرم‌ها دوباره استفاده می‌شوند.</span><button type="button" class="ghost" data-a="newtoggle">+ تعریف مشخصهٔ جدید</button></div>
+    <div id="a-new"></div>
+    <div class="f wide"><input id="a-search" type="search" placeholder="جستجو بین مشخصه‌ها..."></div>
+    <div class="results" id="a-list"></div>
+    <div class="actions"><span class="sp"></span><button type="button" class="ghost" data-a="close">بستن</button></div>`;
+  renderAList(); renderANew();
+  $('#adlg').showModal();
+}
+function renderAList() {
+  const q = normTxt(A.q);
+  const list = db.fields.filter(f => !q || normTxt(f.name).includes(q));
+  $('#a-list').innerHTML = list.length ? list.map(f => `
+    <div class="frow">
+      <div class="grow"><div class="nm">${esc(f.name)}</div><div class="rt">${esc(ruleText(f))} · در ${nf(usageOf(f.id))} فرم</div></div>
+      ${f.required ? badge('اجباری', 'p-warn') : ''}${badge(FTYPE[f.type], FTYPE_CLS[f.type])}
+      <button type="button" data-a="edit" data-id="${f.id}">ویرایش</button>
+    </div>`).join('') : `<div class="mut">${q ? 'مشخصه‌ای با این نام ثبت نشده است.' : 'هنوز مشخصه‌ای تعریف نشده است.'}</div>`;
+}
+/* existing attributes whose name looks like the one being typed (so the user reuses instead of re-creating) */
+function similarFields(name) {
+  const q = normTxt(name); if (q.length < 2) return [];
+  const toks = q.split(' ').filter(w => w.length > 1);
+  return db.fields.filter(f => f.id !== A.editId).map(f => {
+    const n = normTxt(f.name); let sc = 0;
+    if (n === q) sc = 100; else if (n.includes(q) || q.includes(n)) sc = 50;
+    else sc = toks.filter(w => n.includes(w.length > 3 ? w.slice(0, -1) : w)).length * 10;   // «مقاله» also finds «مقالات»
+    return { f, sc };
+  }).filter(x => x.sc > 0).sort((a, b) => b.sc - a.sc).slice(0, 5).map(x => x.f);
+}
+function renderASimilar() {
+  const box = $('#nf-similar'); if (!box) return;
+  const list = similarFields($('#nf-name').value);
+  box.innerHTML = list.length ? `<div class="note"><b>مشخصهٔ مشابه از قبل ثبت شده است.</b> اگر یکی از این‌ها همان مشخصهٔ موردنظر شماست، دوباره تعریفش نکنید.</div>` + list.map(f => `
+    <div class="frow">
+      <div class="grow"><div class="nm">${esc(f.name)}</div><div class="rt">${esc(ruleText(f))} · در ${nf(usageOf(f.id))} فرم</div></div>
+      ${badge(FTYPE[f.type], FTYPE_CLS[f.type])}
+      <button type="button" data-a="edit" data-id="${f.id}">ویرایش این مشخصه</button>
+    </div>`).join('') : '';
+}
+function renderANew() {
+  const box = $('#a-new');
+  if (!A.newOpen) { box.innerHTML = ''; return; }
+  const ef = A.editId ? libField(A.editId) : null;
   box.innerHTML = `
     <div class="newbox">
-      ${ef ? `<div class="note" style="margin-bottom:12px">ویرایش فیلد «${esc(ef.name)}» — این فیلد در ${nf(usageOf(ef.id))} فرم استفاده می‌شود و تغییر نام، الزام و قانون برای ثبت‌های بعدی در همه‌ی آن فرم‌ها اعمال می‌شود. مقدارهای قبلاً واردشده تغییر نمی‌کنند، اما هنگام ذخیره‌ی بعدی هر رکورد با قانون جدید بررسی می‌شوند. نوع فیلد قابل تغییر نیست.</div>` : ''}
+      ${ef ? `<div class="note" style="margin-bottom:12px">ویرایش مشخصه «${esc(ef.name)}» — این مشخصه در ${nf(usageOf(ef.id))} فرم استفاده می‌شود و تغییر نام، الزام و قانون برای ثبت‌های بعدی در همه‌ی آن فرم‌ها اعمال می‌شود. مقدارهای قبلاً واردشده تغییر نمی‌کنند، اما هنگام ذخیره‌ی بعدی هر رکورد با قانون جدید بررسی می‌شوند. نوع مشخصه قابل تغییر نیست.</div>` : ''}
       <div class="grid">
-        <div class="f"><label class="l req">نام فیلد</label><input id="nf-name" value="${esc(ef ? ef.name : B.newName)}"></div>
+        <div class="f"><label class="l req">نام مشخصه</label><input id="nf-name" value="${esc(ef ? ef.name : A.newName)}"></div>
         <div class="f"><label class="l req">نوع</label><select id="nf-type"${ef ? ' disabled' : ''}>${toOpts(FTYPE).map(([v, l]) => `<option value="${v}"${ef && ef.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="f"><label class="l">الزام تکمیل</label><select id="nf-req"><option value="0">اختیاری</option><option value="1"${ef && ef.required ? ' selected' : ''}>اجباری</option></select></div>
+        <div class="f wide" id="nf-similar"></div>
         <div class="sec" style="margin-top:0">قانون (اختیاری)</div>
         <div class="rules" id="nf-rules" style="grid-column:1/-1">${ruleInputs(ef ? ef.type : 'number', ef ? ef.rule : {})}</div>
+        <div class="f wide"><label class="chk"><input type="checkbox" id="nf-cond"${ef && ef.cond && ef.cond.on ? ' checked' : ''}> قاعده بر اساس مقدار سایر مشخصه‌ها</label><span class="hint">قانون بالا حالت عادی است؛ وقتی شرط برقرار باشد، به‌جای آن قانون زیر اعمال می‌شود.</span></div>
+        <div class="f wide" id="nf-condbox"></div>
       </div>
       <div class="err" id="nf-err"></div>
       <div class="actions"><span class="sp"></span>
-        <button type="button" class="ghost" data-b="newcancel">انصراف</button>
-        <button type="button" class="dark" data-b="newsave" style="padding:8px 18px;font-size:13px">${ef ? 'ذخیره تغییرات فیلد' : 'ثبت و افزودن به فرم'}</button>
+        <button type="button" class="ghost" data-a="newcancel">انصراف</button>
+        <button type="button" class="dark" data-a="newsave" style="padding:8px 18px;font-size:13px">${ef ? 'ذخیره تغییرات مشخصه' : 'ثبت مشخصه'}</button>
       </div>
     </div>`;
-  $('#nf-name').focus();
+  renderCondBox(ef ? ef.type : 'number', ef ? ef.cond : null);
+  $('#nf-name').focus(); renderASimilar();
 }
-function readNewField() {
-  const name = $('#nf-name').value.trim(), type = B.editId ? libField(B.editId).type : $('#nf-type').value;
-  if (!name) return { err: 'نام فیلد الزامی است.' };
-  if (db.fields.some(f => f.id !== B.editId && f.name.trim() === name)) return { err: 'فیلدی با این نام وجود دارد؛ آن را از بخش جستجو انتخاب کنید.' };
+/* the «if ... then ...» editor of an attribute */
+function condIfHTML(depId, op, value) {
+  const dep = libField(depId);
+  const ops = dep ? COND_BY_TYPE[dep.type] : [];
+  const val = !dep || !condNeedsValue(op) ? '' : dep.type === 'select'
+    ? `<select id="nf-cval"><option value="">— انتخاب کنید —</option>${((dep.rule || {}).options || []).concat(dep.cond && dep.cond.on ? allOptions(dep) : []).filter((x, i, a) => a.indexOf(x) === i).map(x => `<option${x === value ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`
+    : `<input id="nf-cval" value="${esc(value ?? '')}"${dep.type === 'number' || op === 'minLen' || op === 'maxLen' ? ' inputmode="decimal"' : ''}>`;
+  return `<div class="f"><label class="l req">نوع شرط</label><select id="nf-cop"${dep ? '' : ' disabled'}>${ops.map(o => `<option value="${o}"${o === op ? ' selected' : ''}>${COND_OPS[o]}</option>`).join('')}</select></div>${val ? `<div class="f"><label class="l req">مقدار</label>${val}</div>` : ''}`;
+}
+function renderCondBox(type, cond) {
+  const box = $('#nf-condbox'); if (!box) return;
+  if (!$('#nf-cond').checked) { box.innerHTML = ''; return; }
+  const c = cond || {};
+  const others = db.fields.filter(f => f.id !== A.editId);
+  const depId = c.fieldId && others.some(f => f.id === c.fieldId) ? c.fieldId : '';
+  const dep = libField(depId);
+  const op = dep ? (COND_BY_TYPE[dep.type].includes(c.op) ? c.op : COND_BY_TYPE[dep.type][0]) : '';
+  box.innerHTML = others.length ? `<div class="newbox">
+      <div class="selh">اگر</div>
+      <div class="grid">
+        <div class="f wide"><label class="l req">مشخصهٔ شرط (ابتدا یکی از مشخصه‌های موجود را انتخاب کنید)</label><select id="nf-cdep"><option value="">— انتخاب کنید —</option>${others.map(f => `<option value="${f.id}"${f.id === depId ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>
+        <div id="nf-cif" style="display:contents">${condIfHTML(depId, op, c.value)}</div>
+      </div>
+      <div class="selh" style="margin-top:12px">آنگاه این قانون اعمال شود</div>
+      <div class="grid"><div class="rules" id="nf-crules" style="grid-column:1/-1">${ruleInputs(type, c.rule || {}, 'c')}</div></div>
+    </div>` : '<div class="mut">هنوز مشخصهٔ دیگری برای ساخت شرط وجود ندارد.</div>';
+}
+function readCond(type) {
+  const fieldId = $('#nf-cdep')?.value || '', op = $('#nf-cop')?.value || '';
+  if (!fieldId) return { err: 'برای قاعدهٔ شرطی، مشخصهٔ شرط را انتخاب کنید.' };
+  const dep = libField(fieldId);
+  let value = '';
+  if (condNeedsValue(op)) {
+    value = ($('#nf-cval')?.value || '').trim();
+    if (!value) return { err: 'مقدار شرط را وارد کنید.' };
+    if (['gt', 'lt', 'digits', 'minLen', 'maxLen'].includes(op) && isNaN(Number(normDigits(value)))) return { err: 'مقدار شرط باید عدد باشد.' };
+    if (dep.type === 'number' && ['eq', 'ne', 'startsWith', 'endsWith'].includes(op)) value = normDigits(value);
+  }
+  const rr = readRule(type, 'c');
+  if (rr.err) return { err: 'قانون شرطی: ' + rr.err };
+  return { cond: { on: true, fieldId, op, value, rule: rr.rule } };
+}
+function readRule(type, p = 'r') {
   const g = id => normDigits($('#' + id)?.value || '').trim();
   const isInt = v => /^\d+$/.test(v), isNum = v => v !== '' && !isNaN(Number(v));
   let rule = {};
   if (type === 'number') {
-    const digits = g('r-digits'), startsWith = g('r-start'), endsWith = g('r-end'), min = g('r-min'), max = g('r-max');
+    const digits = g(p + '-digits'), startsWith = g(p + '-start'), endsWith = g(p + '-end'), min = g(p + '-min'), max = g(p + '-max');
     if (digits && (!isInt(digits) || +digits < 1)) return { err: 'تعداد رقم باید عددی صحیح و بزرگ‌تر از صفر باشد.' };
     if (startsWith && !isInt(startsWith)) return { err: '«شروع با» باید فقط رقم باشد.' };
     if (endsWith && !isInt(endsWith)) return { err: '«پایان با» باید فقط رقم باشد.' };
@@ -170,61 +344,63 @@ function readNewField() {
     if (digits && endsWith && endsWith.length > +digits) return { err: '«پایان با» بلندتر از تعداد رقم است.' };
     rule = { digits: digits ? +digits : '', startsWith, endsWith, min: min ? +min : '', max: max ? +max : '' };
   } else if (type === 'string') {
-    const minLen = g('r-minlen'), maxLen = g('r-maxlen');
+    const minLen = g(p + '-minlen'), maxLen = g(p + '-maxlen');
     if ((minLen && !isInt(minLen)) || (maxLen && !isInt(maxLen))) return { err: 'تعداد کاراکتر باید عددی صحیح باشد.' };
     if (minLen && maxLen && +minLen > +maxLen) return { err: 'حداقل کاراکتر نمی‌تواند از حداکثر بیشتر باشد.' };
     rule = { minLen: minLen ? +minLen : '', maxLen: maxLen ? +maxLen : '' };
   } else {
-    const options = [...new Set($('#r-opts').value.split('\n').map(s => s.trim()).filter(Boolean))];
+    const options = [...new Set($('#' + p + '-opts').value.split('\n').map(s => s.trim()).filter(Boolean))];
     if (options.length < 2) return { err: 'حداقل دو مقدار قابل قبول وارد کنید.' };
     rule = { options };
   }
-  return { field: { id: B.editId || uid(), name, type, rule, required: $('#nf-req').value === '1' } };
+  return { rule };
+}
+function readNewField() {
+  const name = $('#nf-name').value.trim(), type = A.editId ? libField(A.editId).type : $('#nf-type').value;
+  if (!name) return { err: 'نام مشخصه الزامی است.' };
+  if (db.fields.some(f => f.id !== A.editId && f.name.trim() === name)) return { err: 'مشخصه‌ای با این نام وجود دارد؛ همان را ویرایش کنید.' };
+  const rr = readRule(type, 'r'); if (rr.err) return rr;
+  const rule = rr.rule;
+  let cond = null;
+  if ($('#nf-cond')?.checked) {
+    const c = readCond(type);
+    if (c.err) return c;
+    cond = c.cond;
+  }
+  return { field: { id: A.editId || uid(), name, type, rule, cond, required: $('#nf-req').value === '1' } };
 }
 
-$('#bbody').addEventListener('input', e => {
-  if (e.target.id === 'b-name') B.draft.name = e.target.value;
-  else if (e.target.id === 'b-desc') B.draft.desc = e.target.value;
-  else if (e.target.id === 'b-target') B.draft.target = e.target.value;
-  else if (e.target.id === 'b-repeat') { B.draft.repeat = e.target.checked; renderBRowKey(); }
-  else if (e.target.id === 'b-rowkey-sel') B.draft.rowKey = e.target.value;
-  else if (e.target.id === 'b-search') renderBResults();
+
+$('#abody').addEventListener('input', e => {
+  if (e.target.id === 'a-search') { A.q = e.target.value; renderAList(); }
+  else if (e.target.id === 'nf-name') { A.newName = e.target.value; renderASimilar(); }
 });
-$('#bbody').addEventListener('change', e => {
-  if (e.target.id === 'nf-type') $('#nf-rules').innerHTML = ruleInputs(e.target.value);
+$('#abody').addEventListener('change', e => {
+  const t = () => A.editId ? libField(A.editId).type : $('#nf-type').value;
+  if (e.target.id === 'nf-type') { $('#nf-rules').innerHTML = ruleInputs(e.target.value); renderCondBox(e.target.value, null); }
+  else if (e.target.id === 'nf-cond') renderCondBox(t(), A.editId ? libField(A.editId).cond : null);
+  else if (e.target.id === 'nf-cdep') {
+    const dep = libField(e.target.value);
+    $('#nf-cif').innerHTML = condIfHTML(e.target.value, dep ? COND_BY_TYPE[dep.type][0] : '', '');
+  }
+  else if (e.target.id === 'nf-cop') $('#nf-cif').innerHTML = condIfHTML($('#nf-cdep').value, e.target.value, '');
 });
-$('#bbody').addEventListener('click', e => {
-  const b = e.target.closest('[data-b]'); if (!b || b.disabled) return;
-  const a = b.dataset.b, i = +b.dataset.i, ids = B.draft.fieldIds;
-  if (a === 'close') $('#bdlg').close();
-  else if (a === 'add') { ids.push(b.dataset.id); renderBList(); renderBResults(); }
-  else if (a === 'rm') { ids.splice(i, 1); renderBList(); renderBResults(); }
-  else if (a === 'up') { [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; renderBList(); }
-  else if (a === 'down') { [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; renderBList(); }
-  else if (a === 'editfield') { B.newOpen = true; B.editId = b.dataset.id; renderBNew(); $('#b-new').scrollIntoView({ block: 'nearest' }); }
-  else if (a === 'newtoggle') { B.editId = null; B.newOpen = true; B.newName = b.dataset.name || ''; renderBNew(); $('#b-new').scrollIntoView({ block: 'nearest' }); }
-  else if (a === 'newcancel') { B.newOpen = false; B.editId = null; renderBNew(); }
+$('#abody').addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
+  const a = b.dataset.a;
+  if (a === 'close') $('#adlg').close();
+  else if (a === 'edit') { A.newOpen = true; A.editId = b.dataset.id; renderANew(); $('#a-new').scrollIntoView({ block: 'nearest' }); }
+  else if (a === 'newtoggle') { A.editId = null; A.newOpen = true; A.newName = ''; renderANew(); $('#a-new').scrollIntoView({ block: 'nearest' }); }
+  else if (a === 'newcancel') { A.newOpen = false; A.editId = null; renderANew(); }
   else if (a === 'newsave') {
     const r = readNewField();
     if (r.err) return ($('#nf-err').textContent = r.err);
-    if (B.editId) Object.assign(libField(B.editId), r.field); else { db.fields.push(r.field); ids.push(r.field.id); }
+    if (A.editId) Object.assign(libField(A.editId), r.field); else db.fields.push(r.field);
     if (!save()) return;
-    if (B.editId) toast('فیلد به‌روزرسانی شد.');
-    B.newOpen = false; B.editId = null; $('#b-search').value = '';
-    renderBNew(); renderBList(); renderBResults();
-  }
-  else if (a === 'saveform') {
-    const name = B.draft.name.trim();
-    if (!name) return ($('#b-err').textContent = 'عنوان فرم الزامی است.');
-    if (!B.draft.target) return ($('#b-err').textContent = 'مشخص کنید فرم مربوط به اشخاص، شرکت یا پروپوزال است.');
-    if (!ids.length) return ($('#b-err').textContent = 'حداقل یک فیلد به فرم اضافه کنید.');
-    const rec = { ...(B.rec || { id: uid() }), name, target: B.draft.target, repeat: !!B.draft.repeat, rowKey: B.draft.repeat ? B.draft.rowKey : '', desc: B.draft.desc.trim(), fieldIds: [...ids], updatedAt: today() };
-    if (B.isNew) db.forms.push(rec); else db.forms[db.forms.findIndex(x => x.id === rec.id)] = rec;
-    if (save()) { $('#bdlg').close(); render(); toast('فرم ذخیره شد.'); }
-  }
-  else if (a === 'delform') {
-    if (!confirm('این فرم حذف شود؟ فیلدهای ثبت‌شده در کتابخانه باقی می‌مانند.')) return;
-    db.forms = db.forms.filter(x => x.id !== B.rec.id); save(); $('#bdlg').close(); render();
+    toast(A.editId ? 'مشخصه به‌روزرسانی شد.' : 'مشخصه ثبت شد.');
+    A.newOpen = false; A.editId = null;
+    renderANew(); renderAList();
+    if (typeof render === 'function') render();
   }
 });
 
@@ -234,8 +410,8 @@ let FT = null; // { fids:[formId], fd:{formId:{fieldId:value}}, active }
 const normTxt = s => normDigits(String(s ?? '')).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200e\u200f]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /* returns an error message for a value that breaks the field's rule ('' when valid or empty) */
-function checkValue(f, raw) {
-  const r = f.rule || {}, v = String(raw ?? '').trim();
+function checkValue(f, raw, getVal) {
+  const r = effRule(f, getVal), v = String(raw ?? '').trim();
   if (!v) return '';
   if (f.type === 'number') {
     const s = normDigits(v);
@@ -269,6 +445,16 @@ const ownerOf = f => { const k = baseKeyOf(f); return k ? { base: k } : { form: 
 /* multi-row forms keep every field in their own rows; other forms fill a shared field once */
 const ownedFields = form => form.repeat ? formFields(form) : formFields(form).filter(f => ownerOf(f).form === form.id);
 const ftVal = f => FT.fd[f.id] ?? '';
+/* current value of any attribute of the record being edited (base tab or any selected form) / of one row of a multi-row form */
+const ftGet = id => { const f = libField(id); if (!f) return ''; const k = baseKeyOf(f); return k ? baseValueOf(k) : (FT.fd[id] ?? ''); };
+const rowGet = row => id => row[id] !== undefined ? row[id] : ftGet(id);
+function refreshFtErrors() {
+  document.querySelectorAll('[data-e]').forEach(er => { const f = libField(er.dataset.e); if (f) er.textContent = checkValue(f, ftVal(f), ftGet); });
+  document.querySelectorAll('[data-re]').forEach(er => {
+    const [i, id] = er.dataset.re.split(':'), f = libField(id), row = (FT.rows[FT.active] || [])[+i];
+    if (f && row) er.textContent = checkValue(f, row[id] ?? '', rowGet(row));
+  });
+}
 const ftProgress = id => { const fs = ownedFields(get('forms', id)); return [fs.filter(f => String(ftVal(f)).trim()).length, fs.length]; };
 const baseValueOf = key => {
   const els = [...document.querySelectorAll(`#fields [name="${key}"]`)];
@@ -320,22 +506,22 @@ function renderFTBody() {
       if (o.form !== form.id) {                                      // asked elsewhere: read-only here
         const where = o.base ? 'در «اطلاعات پایه» درخواست شده است' : `در فرم «${esc(get('forms', o.form).name)}» درخواست شده است`;
         const val = o.base ? baseValueOf(o.base) : ftVal(f);
-        return `<div class="f">${lab}<input class="dim" disabled value="${esc(val)}" placeholder="مقدار فعلی: هنوز وارد نشده"><span class="hint">این فیلد ${where}.</span></div>`;
+        return `<div class="f">${lab}<input class="dim" disabled value="${esc(val)}" placeholder="مقدار فعلی: هنوز وارد نشده"><span class="hint">این مشخصه ${where}.</span></div>`;
       }
       const v = ftVal(f);
       const inp = f.type === 'select'
-        ? `<select data-fid="${f.id}"><option value="">—</option>${(f.rule.options || []).map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}${v && !(f.rule.options || []).includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`
+        ? `<select data-fid="${f.id}"><option value="">—</option>${allOptions(f).map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}${v && !allOptions(f).includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`
         : `<input data-fid="${f.id}" value="${esc(v)}"${f.type === 'number' ? ' inputmode="decimal" dir="ltr" style="text-align:right"' : ''}>`;
-      return `<div class="f">${lab}${inp}<span class="hint">${esc(ruleText(f))}</span><span class="ferr" data-e="${f.id}">${esc(checkValue(f, v))}</span></div>`;
+      return `<div class="f">${lab}${inp}<span class="hint">${esc(ruleText(f))}</span><span class="ferr" data-e="${f.id}">${esc(checkValue(f, v, ftGet))}</span></div>`;
     }).join('')}</div>`;
 }
 /* multi-row forms (e.g. company members): one row of fields per item */
 function rowInput(f, row, i) {
   const v = row[f.id] ?? '', lab = `<label class="l${f.required ? ' req' : ''}">${esc(f.name)}</label>`;
   const inp = f.type === 'select'
-    ? `<select data-rf="${f.id}" data-ri="${i}"><option value="">—</option>${(f.rule.options || []).map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}${v && !(f.rule.options || []).includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`
+    ? `<select data-rf="${f.id}" data-ri="${i}"><option value="">—</option>${allOptions(f).map(x => `<option${x === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}${v && !allOptions(f).includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`
     : `<input data-rf="${f.id}" data-ri="${i}" value="${esc(v)}"${f.type === 'number' ? ' inputmode="decimal" dir="ltr" style="text-align:right"' : ''}>`;
-  return `<div class="f">${lab}${inp}<span class="hint">${esc(ruleText(f))}</span><span class="ferr" data-re="${i}:${f.id}">${esc(checkValue(f, v))}</span></div>`;
+  return `<div class="f">${lab}${inp}<span class="hint">${esc(ruleText(f))}</span><span class="ferr" data-re="${i}:${f.id}">${esc(checkValue(f, v, rowGet(row)))}</span></div>`;
 }
 function repeatHTML(form) {
   const rows = FT.rows[form.id] || [], fs = formFields(form);
@@ -367,7 +553,7 @@ function collectForms() {
         const clean = {};
         for (const f of fs) {
           const v = String(row[f.id] ?? '').trim();
-          const e = !v && f.required ? 'الزامی است.' : checkValue(f, v);
+          const e = !v && f.required ? 'الزامی است.' : checkValue(f, v, rowGet(row));
           if (e) { FT.view = 'extra'; FT.active = id; renderFT(); return { err: `فرم «${form.name}» ← ردیف ${nf(ri + 1)} ← «${f.name}»: ${e}` }; }
           if (v) clean[f.id] = f.type === 'number' ? normDigits(v) : v;
         }
@@ -382,7 +568,7 @@ function collectForms() {
     }
     for (const f of ownedFields(form)) {
       const v = String(ftVal(f)).trim();
-      const e = !v && f.required ? 'الزامی است.' : checkValue(f, v);
+      const e = !v && f.required ? 'الزامی است.' : checkValue(f, v, ftGet);
       if (e) { FT.view = 'extra'; FT.active = id; renderFT(); return { err: `فرم «${form.name}» ← «${f.name}»: ${e}` }; }
       if (v) data[f.id] = f.type === 'number' ? normDigits(v) : v;
     }
@@ -436,12 +622,12 @@ $('#ftabs').addEventListener('input', e => {
   if (el.dataset.rf) {                                              // a cell of a multi-row form
     const f = libField(el.dataset.rf), i = +el.dataset.ri;
     FT.rows[FT.active][i][f.id] = el.value;
-    const er = document.querySelector(`[data-re="${i}:${f.id}"]`); if (er) er.textContent = checkValue(f, el.value);
+    refreshFtErrors();
     return;
   }
   if (!el.dataset.fid) return;
   const f = libField(el.dataset.fid);
   setFTValue(f, el.value);
-  const er = document.querySelector(`[data-e="${f.id}"]`); if (er) er.textContent = checkValue(f, el.value);
+  refreshFtErrors();
   updateCounts();
 });

@@ -88,8 +88,8 @@ h2{margin:0 0 18px;font-size:20px}
 .checks{display:flex;flex-wrap:wrap;gap:6px 14px;border:1px solid var(--line);border-radius:10px;padding:10px;max-height:150px;overflow:auto}
 .checks label{display:flex;gap:6px;align-items:center;white-space:nowrap}
 .checks input{width:auto}
-dialog#edlg,dialog#bdlg{border:1px solid var(--line);border-radius:20px;padding:0;width:min(760px,94vw);background:#fff;color:var(--ink)}
-dialog#edlg::backdrop,dialog#bdlg::backdrop{background:rgba(15,23,42,.45)}
+dialog#edlg,dialog#bdlg,dialog#adlg{border:1px solid var(--line);border-radius:20px;padding:0;width:min(760px,94vw);background:#fff;color:var(--ink)}
+dialog#edlg::backdrop,dialog#bdlg::backdrop,dialog#adlg::backdrop{background:rgba(15,23,42,.45)}
 .bwrap{padding:26px;max-height:88vh;overflow:auto}
 .frow{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;background:#fff}
 .frow .grow{flex:1;min-width:0}
@@ -187,3 +187,10 @@ dialog#edlg{width:min(920px,96vw)}
 dialog#edlg h3{margin:8px 0 4px}
 dialog#edlg code{background:#f1f5f9;border-radius:8px;padding:6px 10px;white-space:pre-wrap}
 @media (max-width:860px){.cards,.cols2{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+.fhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.selbox{border:2px solid var(--blue);border-radius:14px;padding:12px;background:#f8fafc;min-height:64px}
+.selh{font-weight:700;margin-bottom:8px}
+.selbox .mut{padding:8px}
+#pane-fields .results{max-height:320px}
+#adlg .results{max-height:340px}

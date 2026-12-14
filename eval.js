@@ -180,8 +180,8 @@ function renderTopicView() {
       ${targetBadge(t.target)} ${badge(TOPIC_STATUS[t.status] || '—', TOPIC_CLS[t.status])} <span class="mut">بازه‌ی زمانی:</span> ${period(t)} · ${nf((t.modelIds || []).length)} مدل · ${nf(forms.length)} فرم</div>
     <div class="sec">مدل‌های متصل</div>
     ${models.length ? models.map(m => `<div class="frow"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="rt">${esc(m.desc || '')}</div></div>${badge(METHOD[m.method], '')}${badge(MODEL_STATUS[m.status], MODEL_CLS[m.status])}</div>`).join('') : '<div class="mut">مدلی متصل نشده است.</div>'}
-    <div class="sec">فرم‌ها و فیلدهای دریافتی</div>
-    ${forms.length ? forms.map(f => `<div class="frow" style="display:block"><div class="nm">${esc(f.name)} <span class="mut">(${nf(f.fieldIds.length)} فیلد)</span></div><div style="margin-top:6px">${formFields(f).map(x => `<span class="pill ${used.has(x.id) ? 'p-blue' : ''}" style="margin:2px">${esc(x.name)} · ${used.has(x.id) ? 'ورودی مدل' : 'فقط گردآوری'}</span>`).join('')}</div></div>`).join('') : '<div class="mut">فرمی برای این موضوع لازم نیست.</div>'}
+    <div class="sec">فرم‌ها و مشخصه‌های دریافتی</div>
+    ${forms.length ? forms.map(f => `<div class="frow" style="display:block"><div class="nm">${esc(f.name)} <span class="mut">(${nf(f.fieldIds.length)} مشخصه)</span></div><div style="margin-top:6px">${formFields(f).map(x => `<span class="pill ${used.has(x.id) ? 'p-blue' : ''}" style="margin:2px">${esc(x.name)} · ${used.has(x.id) ? 'ورودی مدل' : 'فقط گردآوری'}</span>`).join('')}</div></div>`).join('') : '<div class="mut">فرمی برای این موضوع لازم نیست.</div>'}
     <div class="sec">نتایج و رتبه‌بندی</div>
     ${run ? `<p class="hint">آخرین اجرا: ${new Date(run.at).toLocaleString('fa-IR')} (${esc(run.code)}). نتیجه‌ی نهایی میانگین ساده‌ی امتیاز مدل‌های متصل (برحسب درصد) است و رتبه از بیشترین میانگین تعیین می‌شود.</p>${rankingHTML(run)}` : '<div class="mut">هنوز ارزیابی اجرا نشده است.</div>'}
     <div class="err" id="e-err"></div>

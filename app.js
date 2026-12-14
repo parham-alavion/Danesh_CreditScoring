@@ -35,6 +35,7 @@ function render() {
   $('#add').style.display = c.canAdd ? '' : 'none';
   $('#add').textContent = '+ ' + c.single + ' جدید';
   $('#export').style.display = c.export ? '' : 'none';
+  $('#attrs').style.display = view === 'forms' ? '' : 'none';
   $('#chip').innerHTML = (view === 'proposals' && filter.rfp)
     ? `<span class="chip">فیلتر RFP: ${esc(get('rfps', filter.rfp)?.name || '')}<button data-act="clear-filter" title="حذف فیلتر">×</button></span>` : '';
   $('#sub').textContent = c.sub;
@@ -226,6 +227,7 @@ document.addEventListener('change', e => {
   const s = e.target.closest('select[data-act="progress"]'); if (!s) return;
   get('projects', s.dataset.id).progress = s.value; save(); toast('وضعیت پیشرفت ذخیره شد.');
 });
+$('#attrs').onclick = () => openAttrs();
 $('#add').onclick = () => CFG[view].open ? CFG[view].open(null) : openForm(CFG[view].coll, null);
 $('#export').onclick = () => {                                       // download the whole list (with ids) as Excel
   const c = CFG[view]; if (!c.export) return;

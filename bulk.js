@@ -81,7 +81,7 @@ function historyHTML(ctx) {
 function openBulkModal() { renderBulk(); if (!$('#xdlg').open) $('#xdlg').showModal(); }
 function openBulk() {
   const ctx = bulkContext();
-  if (ctx.form && !ctx.cols.length) return toast('این فرم فیلد قابل تکمیلی ندارد (فیلدهای آن در جای دیگری درخواست شده‌اند).');
+  if (ctx.form && !ctx.cols.length) return toast('این فرم مشخصهٔ قابل تکمیلی ندارد (مشخصه‌های آن در جای دیگری درخواست شده‌اند).');
   X = { ctx, step: 'upload' }; openBulkModal();
 }
 function previewTable(title, T) {
@@ -238,8 +238,8 @@ function validateForm(ctx, data, map) {
     ctx.cols.forEach((c, ci) => {
       const f = c.field; let raw = cell(map.cols[ci]);
       if (raw === '') { if (isEmptyVal(fd[f.id]) && f.required) E(c.label, 'الزامی است؛ باید تکمیل شود.'); return; }
-      if (f.type === 'select') raw = (f.rule.options || []).find(o => normTxt(o) === normTxt(raw)) || raw;
-      const e = checkValue(f, raw);
+      if (f.type === 'select') raw = allOptions(f).find(o => normTxt(o) === normTxt(raw)) || raw;
+      const e = checkValue(f, raw, id => { const ci2 = ctx.cols.findIndex(x => x.field.id === id); return ci2 >= 0 && cell(map.cols[ci2]) !== '' ? cell(map.cols[ci2]) : (fd[id] ?? ''); });
       if (e) E(c.label, `${e} باید طبق قانون اصلاح شود.`); else fd[f.id] = f.type === 'number' ? normDigits(raw) : raw;
     });
     if (errors.length === before) ops.push({ existing, fd, n });
@@ -262,8 +262,8 @@ function validateRepeat(ctx, data, map) {
       const f = c.field; let raw = cell(map.cols[ci]);
       if (raw === '') return;
       any = true;
-      if (f.type === 'select') raw = (f.rule.options || []).find(o => normTxt(o) === normTxt(raw)) || raw;
-      const e = checkValue(f, raw);
+      if (f.type === 'select') raw = allOptions(f).find(o => normTxt(o) === normTxt(raw)) || raw;
+      const e = checkValue(f, raw, id => { const ci2 = ctx.cols.findIndex(x => x.field.id === id); return ci2 >= 0 ? cell(map.cols[ci2]) : ''; });
       if (e) E(c.label, `${e} باید طبق قانون اصلاح شود.`); else row[f.id] = f.type === 'number' ? normDigits(raw) : raw;
     });
     if (!any) return;                                                  // a row with only the id is ignored
