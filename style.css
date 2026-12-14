@@ -9,7 +9,8 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 button{font:inherit;cursor:pointer;color:var(--ink)}
 /* sidebar */
 .side{width:270px;border-inline-end:1px solid var(--line);padding:22px 20px;flex:none;position:sticky;top:0;height:100vh}
-.brand{font-weight:800;font-size:24px;padding:10px 8px 22px;border-bottom:1px solid var(--line);margin-bottom:18px;text-align:center}
+.brand{font-weight:800;font-size:24px;padding:10px 8px 22px;border-bottom:1px solid var(--line);margin-bottom:18px;display:flex;align-items:center;justify-content:center;gap:12px}
+.brand img{width:40px;height:40px;object-fit:contain;flex:none}
 .nav{display:flex;flex-direction:column;gap:6px}
 .nav button{display:flex;align-items:center;gap:12px;background:none;border:0;padding:14px 16px;border-radius:12px;font-weight:500;text-align:start}
 .nav button:hover{background:#f6f8fb}
