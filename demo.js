@@ -28,13 +28,13 @@ function seedDemo() {
     mobile: `0935000000${i}`, email: `info${i + 1}@company.example`,
   }));
   const R = [
-    mk('rfps', { name: 'انتخاب مجری پروژه‌های دیجیتالی‌سازی شرکت‌های ذیل بنیاد', code: 'RFP-1001', origin: 'معاونت فناوری', status: 'published', startDate: '2026-08-23', endDate: '2026-10-07', desc: 'فراخوان انتخاب مجری', file: null }),
-    mk('rfps', { name: 'داوری طرح‌های پژوهشی کاربردی و فناورانه', origin: 'دبیرخانه علمی', status: 'draft', startDate: '', endDate: '2026-11-06', desc: '', file: null }),
+    mk('rfps', { name: 'انتخاب مجری پروژه‌های دیجیتالی‌سازی شرکت‌های ذیل بنیاد', code: 'RFP-1001', origin: 'معاونت توسعه فناوری', status: 'published', startDate: '2026-08-23', endDate: '2026-10-07', desc: 'فراخوان انتخاب مجری', file: null }),
+    mk('rfps', { name: 'داوری طرح‌های پژوهشی کاربردی و فناورانه', origin: 'صندوق فرصت‌های پژوهشی', status: 'draft', startDate: '', endDate: '2026-11-06', desc: '', file: null }),
   ];
   const base = { problem: 'مسئله اصلی طرح', trl: 5, evaluatorId: '', coordinatorId: '', reviewer: '', output: '' };
   const A = mk('proposals', { ...base, name: 'سامانه پایش هوشمند تجهیزات', rfpId: R[0].id, origin: '', teamId: T[0].id, contractorType: 'company', nationalCode: '14001234567', trl: 6, industry: 'فولاد', innovation: 'مدل ترکیبی پیش‌بینی خرابی', prototype: 'نمونه اولیه در یک خط تولید آزمایش شد', evaluatorId: P[0].id, coordinatorId: P[2].id, s1: 16, s2: 14, s3: 18, s4: 15, result: 'reviewing' });
   const B = mk('proposals', { ...base, name: 'تحلیل داده‌های مدیریتی بنیاد', rfpId: R[0].id, origin: '', teamId: T[1].id, contractorType: 'company', nationalCode: '14007654321', result: 'approved' });
-  mk('proposals', { ...base, name: 'پروپوزال آزاد (بدون RFP)', rfpId: '', origin: 'ارسال مستقیم پژوهشگر', teamId: T[2].id, contractorType: 'person', nationalCode: '0012345678', result: 'needs_docs' });
+  mk('proposals', { ...base, name: 'پروپوزال آزاد (بدون RFP)', rfpId: '', origin: 'عمومی', teamId: T[2].id, contractorType: 'person', nationalCode: '0012345678', result: 'needs_docs' });
   mk('projects', { proposalId: B.id, progress: 'in_progress', startDate: '2026-09-01', endDate: '2027-03-01', contractAmount: 24000000000, paidAmount: 8000000000, physicalProgress: 35 });
   save();
 }
@@ -107,6 +107,7 @@ if (!db.membersFormV3) {                                           // members ar
   db.membersFormV3 = true; save();
 }
 if (ensureTeamCodes()) save();
+if (ensurePropCodes()) save();
 if (ensureFieldNos()) save();
 if (!db.evalSeeded) { seedEval(); db.evalSeeded = true; save(); }
 render();

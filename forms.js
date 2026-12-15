@@ -434,7 +434,7 @@ function checkValue(f, raw, getVal) {
 const BASE_ALIAS = {
   people: { 'نام و نام خانوادگی': 'name', 'نام': 'name', 'کد ملی': 'nationalCode', 'مقطع تحصیلی': 'education', 'نوع شخص': 'personTypes', 'حوزه فعالیت': 'activities', 'شماره همراه': 'mobile', 'ایمیل': 'email' },
   teams: { 'شناسه ملی': 'nationalId', 'شناسه ملی شرکت': 'nationalId', 'شماره همراه': 'mobile', 'شماره همراه شرکت': 'mobile', 'شماره همراه شرکت (رابط)': 'mobile', 'ایمیل': 'email', 'حوزه فعالیت': 'activities' },
-  proposals: { 'کد ملی': 'nationalCode', 'شناسه ملی': 'nationalCode', 'شناسه ملی شرکت': 'nationalCode', 'کد/شناسه ملی': 'nationalCode' },
+  proposals: { 'کد ملی مسئول تیم': 'nationalCode', 'کد ملی شخص': 'nationalCode', 'کد ملی': 'nationalCode', 'شناسه ملی': 'nationalCode', 'شناسه ملی شرکت': 'nationalCode', 'کد/شناسه ملی': 'nationalCode' },
 };
 function baseKeyOf(f) {
   const m = BASE_ALIAS[editing?.coll] || {};

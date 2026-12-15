@@ -41,7 +41,7 @@ button.danger{color:var(--danger)}
 input,select,textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-offset:-1px}
 .tbl{overflow:auto;border-top:1px solid var(--line)}
-table{width:100%;border-collapse:collapse}
+table{width:100%;min-width:1100px;border-collapse:separate;border-spacing:0}
 th,td{padding:14px 20px;text-align:start;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-weight:500;color:var(--mut);white-space:nowrap;cursor:pointer;user-select:none}
 th.nosort{cursor:default}
@@ -195,3 +195,17 @@ dialog#edlg code{background:#f1f5f9;border-radius:8px;padding:6px 10px;white-spa
 .selbox .mut{padding:8px}
 #pane-fields .results{max-height:320px}
 #adlg .results{max-height:340px}
+
+/* the details column stays visible on the left while the table scrolls sideways */
+th.nosort,td.act{position:sticky;left:0;background:#fff;border-right:1px solid var(--line);z-index:1}
+tbody tr:hover td.act{background:#fafbfd}
+
+.lookup{position:relative}
+.lookup .lk-in:disabled{background:#f1f5f9;cursor:not-allowed}
+.lookup .lk-x{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:20px;line-height:1;color:var(--mut);cursor:pointer}
+.lk-res{position:absolute;inset-inline:0;top:100%;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:10px;max-height:240px;overflow:auto;z-index:5}
+.lk-res div{padding:9px 12px;cursor:pointer}
+.lk-res div[data-id]:hover{background:#f1f5f9}
+.lk-res .mut{cursor:default}
+input[readonly]{background:#f8fafc}
+select.ro{pointer-events:none;background:#f8fafc}

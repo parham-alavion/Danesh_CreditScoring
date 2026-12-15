@@ -33,7 +33,7 @@ function render() {
   const c = CFG[view];
   $('#title').textContent = c.title;
   $('#add').style.display = c.canAdd ? '' : 'none';
-  $('#add').textContent = '+ ' + c.single + ' جدید';
+  $('#add').textContent = '+ ' + (c.addLabel || c.single) + ' جدید';
   $('#export').style.display = c.export ? '' : 'none';
   $('#attrs').style.display = view === 'forms' ? '' : 'none';
   $('#chip').innerHTML = (view === 'proposals' && filter.rfp)
@@ -41,6 +41,7 @@ function render() {
   $('#sub').textContent = c.sub;
   const q = search.trim();
   let rows = c.rows().filter(r => !q || c.search(r).some(v => String(v ?? '').includes(q)));
+  if (sort.i == null || !c.cols[sort.i]) rows = [...rows].reverse();     // no column chosen: newest (last added) on top
   if (sort.i != null && c.cols[sort.i]) {
     const col = c.cols[sort.i];
     const key = r => col[2] ? col[2](r) : plain(col[1](r));
@@ -93,40 +94,82 @@ function openForm(coll, rec, preset = {}) {
   rec = rec || { id: uid(), ...preset };
   editing = { coll, rec, isNew, file: undefined };
   const specs = FIELDS[coll](rec);
-  $('#dlg-title').textContent = (isNew ? 'افزودن ' : 'ویرایش ') + CFG[coll].single;
+  $('#dlg-title').textContent = (isNew ? 'افزودن ' : 'ویرایش ') + (CFG[coll].addLabel && isNew ? CFG[coll].addLabel : CFG[coll].single);
   $('#err').textContent = '';
   $('#del').style.display = isNew ? 'none' : '';
   $('#del').textContent = coll === 'projects' ? 'خروج از پروژه' : 'حذف';
-  $('#fields').innerHTML = specs.map(f => {
+  $('#fields').innerHTML = specs.filter(f => f.dlg !== false && !(f.hideNew && isNew)).map(f => {
     if (f.sec) return `<div class="sec">${f.sec}</div>`;
+    if (f.type === 'hidden') return `<input type="hidden" name="${f.k}" value="${esc(rec[f.k] ?? '')}">`;
     if (f.static) { const h = f.static(rec); return h ? `<div class="f wide note">${h}</div>` : ''; }
     const v = f.get ? f.get(rec) : (rec[f.k] ?? f.def ?? '');
     const ro = f.ro?.(rec) ? ' readonly' : '';
     let input;
     if (f.type === 'textarea') input = `<textarea name="${f.k}" rows="3">${esc(v)}</textarea>`;
-    else if (f.type === 'select') input = `<select name="${f.k}" data-prev="${esc(v)}"${f.locked?.(rec) ? ' disabled' : ''}>${f.blank != null ? `<option value="">${f.blank}</option>` : ''}${f.opts().map(([ov, ol]) => `<option value="${esc(ov)}"${ov === v ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select>`;
+    else if (f.type === 'select') { const os = f.opts(); input = `<select name="${f.k}" data-prev="${esc(v)}"${f.locked?.(rec) ? ' disabled' : ''}${f.ro?.(rec) ? ' class="ro" tabindex="-1"' : ''}>${f.blank != null ? `<option value="">${f.blank}</option>` : ''}${os.map(([ov, ol]) => `<option value="${esc(ov)}"${ov === v ? ' selected' : ''}>${esc(ol)}</option>`).join('')}${v && !os.some(([ov]) => ov === v) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ''}</select>`; }
     else if (f.type === 'multi') input = `<div class="checks">${f.opts().map(([ov, ol]) => `<label><input type="checkbox" name="${f.k}" value="${esc(ov)}"${(v || []).includes(ov) ? ' checked' : ''}>${esc(ol)}</label>`).join('') || '<span class="mut">ابتدا در بخش «اشخاص» شخصی ثبت کنید.</span>'}</div>`;
     else if (f.type === 'multidrop') {
       const sel = f.opts().filter(([ov]) => (v || []).includes(ov)).map(o => o[1]);
       input = `<details class="mdrop"><summary>${esc(sel.join('، ') || '— انتخاب کنید —')}</summary><div class="checks">${f.opts().map(([ov, ol]) => `<label><input type="checkbox" name="${f.k}" value="${esc(ov)}"${(v || []).includes(ov) ? ' checked' : ''}>${esc(ol)}</label>`).join('')}</div></details>`;
     }
+    else if (f.type === 'lookup') input = `<div class="lookup" data-lk="${f.k}"><input type="hidden" name="${f.k}" value="${esc(v)}"><input type="text" class="lk-in" autocomplete="off"><button type="button" class="lk-x" title="تغییر متقاضی" hidden>×</button><div class="lk-res" hidden></div></div>`;
     else if (f.type === 'file') input = `<input type="file" name="${f.k}">${rec[f.k] ? `<span class="hint">فایل فعلی: ${esc(rec[f.k].name)}</span>` : ''}`;
     else if (f.type === 'datalist') input = `<input name="${f.k}" list="dl-${f.k}" value="${esc(v)}"><datalist id="dl-${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
     else input = `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(v)}"${ro}${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}${f.dir ? ` dir="${f.dir}" style="text-align:right"` : ''}>`;
-    const show = f.showIf ? ` data-show-k="${f.showIf[0]}" data-show-v="${f.showIf[1]}"` : '';
-    return `<div class="f${f.wide ? ' wide' : ''}"${show}><label class="l${f.req ? ' req' : ''}">${f.label}</label>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}</div>`;
+    const show = f.showIf ? ` data-show-k="${f.showIf[0]}" data-show-v="${[].concat(f.showIf[1]).join('|')}"` : '';
+    const lbl = f.labelBy ? (f.labelBy[1][rec[f.labelBy[0]]] || f.label) : f.label, lby = f.labelBy ? ` data-lby-k="${f.labelBy[0]}" data-lby-m="${esc(JSON.stringify(f.labelBy[1]))}" data-lby-d="${esc(f.label)}"` : '';
+    return `<div class="f${f.wide ? ' wide' : ''}"${show}><label class="l${f.req ? ' req' : ''}"${lby}>${lbl}</label>${input}${f.hint ? `<span class="hint">${f.hint}</span>` : ''}</div>`;
   }).join('');
   syncConditional();
+  initLookups(rec);
   initFormTabs(coll, rec);
   $('#dlg').showModal();
 }
 function syncConditional() {
   document.querySelectorAll('#fields [data-show-k]').forEach(el => {
     const src = $(`#fields [name="${el.dataset.showK}"]`);
-    el.style.display = src && src.value === el.dataset.showV ? '' : 'none';
+    el.style.display = src && el.dataset.showV.split('|').includes(src.value) ? '' : 'none';
+  });
+  document.querySelectorAll('#fields [data-lby-k]').forEach(l => {                    // label follows another field's value
+    const src = $(`#fields [name="${l.dataset.lbyK}"]`), m = JSON.parse(l.dataset.lbyM);
+    l.textContent = (src && m[src.value]) || l.dataset.lbyD;
   });
 }
+/* ---------- lookup field: search existing records of the chosen kind by name or code ---------- */
+const lkSpec = box => FIELDS[editing.coll]({}).find(f => f.k === box.dataset.lk);
+const lkType = box => $(`#fields [name="${lkSpec(box).typeKey || 'contractorType'}"]`)?.value || '';
+const lkPool = box => lkSpec(box).pool(lkType(box)) || [];
+const lkLabel = it => it ? `${it.name}${it.code ? ' — ' + it.code : ''}` : '';
+function lkSetNat(box, it) {                                    // proposals: the applicant's national code is copied from the chosen record
+  if (lkSpec(box).k !== 'applicantId') return;
+  const nat = $('#fields [name="nationalCode"]'); if (nat) nat.value = it ? it.code : '';
+}
+function lkRefresh(box, rec) {
+  const hid = box.querySelector('input[type=hidden]'), inp = box.querySelector('.lk-in'), x = box.querySelector('.lk-x');
+  const type = lkType(box), it = hid.value ? lkPool(box).find(p => p.id === hid.value) : null;
+  if (hid.value && !it) hid.value = '';
+  inp.disabled = !type; inp.readOnly = !!it; x.hidden = !it;
+  inp.value = it ? lkLabel(it) : '';
+  inp.placeholder = type ? 'جست‌وجو با نام یا شناسه...' : 'ابتدا نوع متقاضی را انتخاب کنید';
+  lkSetNat(box, it);
+}
+function initLookups(rec) { document.querySelectorAll('#fields .lookup').forEach(b => lkRefresh(b, rec)); }
+$('#fields').addEventListener('input', e => {
+  if (!e.target.classList.contains('lk-in')) return;
+  const box = e.target.closest('.lookup'), res = box.querySelector('.lk-res'), q = normTxt(e.target.value);
+  const list = lkPool(box).filter(p => !q || p.find.some(v => normTxt(v).includes(q))).slice(0, 8);
+  res.innerHTML = list.length ? list.map(p => `<div data-id="${esc(p.id)}">${esc(lkLabel(p))}</div>`).join('') : '<div class="mut">موردی پیدا نشد.</div>';
+  res.hidden = false;
+});
+$('#fields').addEventListener('click', e => {
+  const box = e.target.closest('.lookup'); if (!box) return;
+  if (e.target.closest('.lk-x')) { box.querySelector('input[type=hidden]').value = ''; lkRefresh(box); box.querySelector('.lk-in').focus(); return; }
+  const item = e.target.closest('.lk-res [data-id]');
+  if (item) { box.querySelector('input[type=hidden]').value = item.dataset.id; box.querySelector('.lk-res').hidden = true; lkRefresh(box); }
+});
+document.addEventListener('click', e => { if (!e.target.closest('.lookup')) document.querySelectorAll('.lk-res').forEach(r => r.hidden = true); });
 $('#fields').addEventListener('change', e => {
+  if (e.target.name === 'contractorType' || e.target.name === 'kind') document.querySelectorAll('#fields .lookup').forEach(b => { if ((lkSpec(b).typeKey || 'contractorType') === e.target.name) { b.querySelector('input[type=hidden]').value = ''; lkRefresh(b); } });
   syncConditional();
   const t = e.target;
   const md = t.closest?.('details.mdrop');                            // multi-select dropdown: show the chosen items in its header
@@ -134,7 +177,7 @@ $('#fields').addEventListener('change', e => {
   if (!editing) return;
   if (editing.coll === 'proposals' && t.name === 'rfpId') {          // origin follows the chosen RFP
     const o = $('#fields [name="origin"]'), r = get('rfps', t.value);
-    if (r) { o.value = r.origin; o.readOnly = true; } else o.readOnly = false;
+    if (r) { if (r.origin && ![...o.options].some(x => x.value === r.origin)) o.add(new Option(r.origin, r.origin)); o.value = r.origin; o.readOnly = true; o.classList.add('ro'); o.tabIndex = -1; } else { o.readOnly = false; o.classList.remove('ro'); o.tabIndex = 0; }
   }
   if (editing.coll === 'proposals' && t.name === 'result') {         // every outcome needs a second confirmation
     const label = RESULT[t.value];
@@ -154,7 +197,7 @@ const readFile = f => new Promise(res => {
 $('#form').addEventListener('submit', async e => {
   e.preventDefault();
   const { coll, rec, isNew } = editing;
-  const specs = FIELDS[coll](rec).filter(f => f.k);
+  const specs = FIELDS[coll](rec).filter(f => f.k && f.dlg !== false && !(f.hideNew && isNew));
   const fd = new FormData($('#form'));
   const out = { ...rec };
   for (const f of specs) {
@@ -164,10 +207,11 @@ $('#form').addEventListener('submit', async e => {
     else if (f.type === 'number') out[f.k] = fd.get(f.k) === '' ? '' : Number(fd.get(f.k));
     else out[f.k] = (fd.get(f.k) ?? '').toString().trim();
   }
+  if (coll === 'proposals' && !isNew && rec.code) out.code = rec.code;   // the system id is never edited
   // validation (base fields first; errors switch back to the base tab)
   const baseErr = (() => {
     for (const f of specs) {
-      if (f.showIf && out[f.showIf[0]] !== f.showIf[1]) continue;
+      if (!showIfOk(f, out)) continue;
       if (f.req && (!out[f.k] || (Array.isArray(out[f.k]) && !out[f.k].length))) return `«${f.label}» الزامی است.`;
       if (f.type === 'number' && out[f.k] !== '' && ((f.min != null && out[f.k] < f.min) || (f.max != null && out[f.k] > f.max)))
         return `«${f.label}» باید بین ${nf(f.min)} و ${nf(f.max ?? '∞')} باشد.`;
@@ -182,6 +226,7 @@ $('#form').addEventListener('submit', async e => {
   if (ft) { out.formIds = ft.formIds; out.fieldData = ft.fieldData; out.formRows = ft.formRows; delete out.formData; }
   $('#err').textContent = '';
   if (coll === 'teams' && !out.code) out.code = nextTeamCode();       // every company gets a system id
+  if (coll === 'proposals' && !out.code) out.code = nextPropCode();   // every proposal gets a system id (prop-1, prop-2, ...)
   let madeProject = false;
   if (coll === 'proposals') {
     if (out.rfpId) out.origin = '';                                   // origin is read from the RFP
@@ -198,7 +243,8 @@ $('#form').addEventListener('submit', async e => {
 function remove(coll, id) {
   const label = { rfps: 'RFP', proposals: 'پروپوزال', teams: 'تیم', people: 'شخص' }[coll];
   if (coll === 'proposals' && db.projects.some(p => p.proposalId === id)) return alert('این پروپوزال به‌عنوان پروژه ثبت شده است. ابتدا باید از بخش «پروژه‌ها» با ذکر دلیل از پروژه خارج شود.');
-  if (coll === 'teams' && db.proposals.some(p => p.teamId === id)) return alert('این تیم انجام‌دهنده یک یا چند پروپوزال است و حذف نمی‌شود.');
+  if (coll === 'teams' && db.proposals.some(p => p.teamId === id)) return alert('این تیم یا شرکت متقاضی یک یا چند پروپوزال است و حذف نمی‌شود.');
+  if (coll === 'people' && db.proposals.some(p => p.personId === id)) return alert('این شخص متقاضی یک یا چند پروپوزال است و حذف نمی‌شود.');
   if (!confirm(`این ${label} حذف شود؟`)) return;
   db[coll] = db[coll].filter(x => x.id !== id);
   if (coll === 'rfps') {                                              // proposals keep their origin, RFP becomes null

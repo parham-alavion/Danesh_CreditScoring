@@ -7,7 +7,7 @@
 const ROWKEY = {
   people: { label: 'کد ملی', field: 'nationalCode', alias: ['کد ملی', 'کدملی'] },
   teams: { label: 'شناسه شرکت', field: 'code', alias: ['شناسه شرکت', 'کد شرکت', 'شناسه', 'id'], auto: true },   // blank on a new company: the id is generated
-  proposals: { label: 'id', field: 'code', alias: ['id', 'شناسه', 'شناسه (id)'] },
+  proposals: { label: 'id', field: 'code', alias: ['id', 'شناسه', 'شناسه (id)'], auto: true },   // blank on a new proposal: the id is generated
 };
 let X = null, bulkDirty = false;
 const isEmptyVal = v => v == null || v === '' || (Array.isArray(v) && !v.length);
@@ -18,7 +18,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function ctxFor(coll, scope, colIds) {
   const key = ROWKEY[coll];
   if (scope === 'base') {
-    const specs = FIELDS[coll]({}).filter(f => f.k && f.k !== key.field);
+    const specs = FIELDS[coll]({}).filter(f => f.k && f.k !== key.field && f.xl !== false);
     return { coll, key, form: null, title: 'اطلاعات پایه', cols: specs.map(f => ({ label: f.label, spec: f })) };
   }
   const form = get('forms', scope);
@@ -32,7 +32,7 @@ function colGuide(c, coll) {
   if (c.spec) {
     const f = c.spec;
     const need = f.req ? (f.k === 'origin' && coll === 'proposals' ? 'الزامی (اگر RFP انتخاب نشده)' : 'الزامی') : 'اختیاری';
-    let d = f.hint || '';
+    let d = f.hint || f.xhint || '';
     if (f.type === 'select') d = 'یکی از: ' + f.opts().map(o => o[1]).join('، ');
     if (f.type === 'multidrop') d = 'یک یا چند مورد از: ' + f.opts().map(o => o[1]).join('، ') + ' (با «،» جدا شوند)';
     return [c.label, need, d];
@@ -159,7 +159,7 @@ const fixNat = v => { v = normDigits(v).replace(/\s/g, ''); return /^\d{8,9}$/.t
 function guessCol(msg, ctx) {
   if (/همراه/.test(msg)) return 'شماره همراه';
   if (/ایمیل/.test(msg)) return 'ایمیل';
-  if (/کد ملی|شناسه ملی/.test(msg)) return ctx.coll === 'people' ? 'کد ملی' : ctx.coll === 'teams' ? 'شناسه ملی' : 'کد/شناسه ملی';
+  if (/کد ملی|شناسه ملی/.test(msg)) return ctx.coll === 'people' ? 'کد ملی' : ctx.coll === 'teams' ? (/مسئول/.test(msg) ? 'کد ملی مسئول تیم' : 'شناسه ملی شرکت') : 'شناسه ملی شرکت / کد ملی مسئول تیم / کد ملی شخص';
   return '';
 }
 function convertCell(f, raw) {
@@ -197,7 +197,7 @@ function validateBase(ctx, data, map) {
     if (kv && seen.has(kv)) return E(key.label, `تکراری است؛ سطر ${nf(seen.get(kv))} همین مقدار را دارد.`);
     if (kv) seen.set(kv, n);
     const existing = kv ? db[coll].find(r => String(r[key.field] ?? '') === kv) : undefined;
-    if (kv && key.auto && !existing) return E(key.label, 'شرکتی با این شناسه در سامانه نیست؛ برای شرکت جدید این خانه را خالی بگذارید.');
+    if (kv && key.auto && !existing) return E(key.label, coll === 'proposals' ? 'پروپوزالی با این شناسه در سامانه نیست؛ برای پروپوزال جدید این خانه را خالی بگذارید.' : 'شرکتی با این شناسه در سامانه نیست؛ برای شرکت جدید این خانه را خالی بگذارید.');
     const rec = existing ? JSON.parse(JSON.stringify(existing)) : { id: uid() };
     if (kv) rec[key.field] = kv;
     ctx.cols.forEach((c, ci) => {
@@ -209,6 +209,7 @@ function validateBase(ctx, data, map) {
     if (coll === 'proposals' && rec.rfpId) rec.origin = '';
     [keySpec, ...ctx.cols.map(c => c.spec)].filter(f => f && f.req).forEach(f => {
       if (f.k === 'origin' && coll === 'proposals' && rec.rfpId) return;
+      if (!showIfOk(f, rec)) return;
       const col = f.k === key.field ? key.label : f.label;
       if (isEmptyVal(rec[f.k]) && !errors.slice(before).some(e => e.col === col)) E(col, 'الزامی است؛ باید تکمیل شود.');
     });
@@ -334,6 +335,7 @@ function commitEntry(u, plan) {
     else {
       if (ctx.coll !== 'proposals' && !op.rec.status) op.rec.status = 'active';
       if (ctx.coll === 'teams' && !op.rec.code) op.rec.code = nextTeamCode();
+      if (ctx.coll === 'proposals' && !op.rec.code) op.rec.code = nextPropCode();
       db[ctx.coll].push(op.rec); created++; ids.push(op.rec.code);
     }
   });
